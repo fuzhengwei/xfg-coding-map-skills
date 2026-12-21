@@ -83,7 +83,9 @@
     position: relative; display: grid;
     grid-template-columns: var(--tree-w) minmax(0, 1fr) var(--doc-w);
     height: calc(100% - 54px);
+    transition: grid-template-columns .2s ease;
   }
+  .stage.no-anim, .stage.resizing { transition: none; }
   #linkLayer {
     position: absolute; inset: 0; width: 100%; height: 100%;
     pointer-events: none; z-index: 50; overflow: visible;
@@ -94,6 +96,50 @@
   #linkLayer circle.src-dot { fill: var(--accent); stroke: #fff; stroke-width: 1.6; }
   @keyframes dashmove { to { stroke-dashoffset: -12; } }
 
+  /* ══════════ 侧栏收起 / 拖拽调宽 ══════════ */
+  .splitter {
+    position: absolute; top: 0; bottom: 0; width: 7px; z-index: 45;
+    cursor: col-resize; touch-action: none; background: transparent;
+    transition: background .12s;
+  }
+  .splitter::after {
+    content: ''; position: absolute; top: 50%; left: 50%;
+    width: 3px; height: 34px; border-radius: 2px;
+    transform: translate(-50%, -50%); background: var(--accent);
+    opacity: 0; transition: opacity .12s;
+  }
+  .splitter:hover, .splitter.active { background: rgba(53,116,240,.10); }
+  .splitter:hover::after, .splitter.active::after { opacity: .8; }
+  #splitL { left: calc(var(--tree-w) - 3.5px); }
+  #splitR { right: calc(var(--doc-w) - 3.5px); }
+  .stage.resizing, .stage.resizing * { cursor: col-resize !important; user-select: none; }
+  .stage.tree-collapsed #splitL, .stage.doc-collapsed #splitR { display: none; }
+
+  .panel-tgl {
+    flex: none; margin-left: auto; width: 22px; height: 22px; padding: 0;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--panel);
+    color: var(--text-3); cursor: pointer; font-size: 11px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: all .12s; font-family: var(--sans);
+  }
+  .panel-tgl:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .doc-head { position: relative; }
+  .doc-head .panel-tgl { position: absolute; top: 8px; right: 10px; }
+  .doc-head .cap { padding-right: 28px; }
+  .panel-rail {
+    display: none; flex: 1; width: 100%; border: none; background: transparent;
+    flex-direction: column; align-items: center; gap: 8px; padding: 12px 0;
+    cursor: pointer; color: var(--text-2); font-family: var(--sans);
+    transition: background .12s, color .12s;
+  }
+  .panel-rail:hover { background: var(--accent-soft); color: var(--accent); }
+  .panel-rail i { font-style: normal; font-size: 14px; line-height: 1; }
+  .panel-rail span { writing-mode: vertical-rl; letter-spacing: 2px; font-size: 11px; font-weight: 600; }
+  .stage.tree-collapsed #treePanel > :not(.panel-rail),
+  .stage.doc-collapsed #docPanel > :not(.panel-rail) { display: none !important; }
+  .stage.tree-collapsed #treePanel > .panel-rail,
+  .stage.doc-collapsed #docPanel > .panel-rail { display: flex; }
+
   /* ══════════ 左侧：IDEA 风格工程树 ══════════ */
   #treePanel { background: var(--panel); border-right: 1px solid var(--border);
     display: flex; flex-direction: column; overflow: hidden; }
@@ -103,7 +149,8 @@
     color: var(--text-2); letter-spacing: .8px; text-transform: uppercase; }
   .tree-title .proj { font-family: var(--mono); font-size: 10px; letter-spacing: 0;
     text-transform: none; color: var(--text-3); font-weight: 400;
-    background: var(--gray-soft); border-radius: 5px; padding: 2px 7px; }
+    background: var(--gray-soft); border-radius: 5px; padding: 2px 7px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .tree-search { display: flex; align-items: center; gap: 6px; margin-top: 8px;
     border: 1px solid var(--border); border-radius: 7px; padding: 4.5px 9px;
     background: var(--bg); transition: all .15s; }
@@ -389,8 +436,9 @@
 
 <div class="stage" id="stage">
   <aside id="treePanel">
+    <button class="panel-rail" id="btnTreeOpen" type="button" title="展开工程树（Project）"><i>»</i><span>工程树</span></button>
     <div class="tree-head">
-      <div class="tree-title">Project <span class="proj">cn.xiaofuge.deepseek.harness</span></div>
+      <div class="tree-title">Project <span class="proj">cn.xiaofuge.deepseek.harness</span><button class="panel-tgl" id="btnTreeToggle" type="button" title="收起工程树" aria-label="收起工程树" aria-expanded="true">«</button></div>
       <div class="tree-search">
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.6"/><path d="M10.6 10.6 L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <input id="treeSearch" placeholder="搜索类 / 方法…" spellcheck="false">
@@ -454,8 +502,10 @@
   </main>
 
   <aside id="docPanel">
+    <button class="panel-rail" id="btnDocOpen" type="button" title="展开模块说明"><i>«</i><span>模块说明</span></button>
     <div class="doc-head">
       <div class="cap">变更说明 · vs xfg-1-3</div>
+      <button class="panel-tgl" id="btnDocToggle" type="button" title="收起模块说明" aria-label="收起模块说明" aria-expanded="true">»</button>
       <div class="doc-chips" id="docChips">
         <span class="dchip on" data-f="all">全部</span>
         <span class="dchip" data-f="新增">新增</span>
@@ -466,6 +516,9 @@
     </div>
     <div id="docs"></div>
   </aside>
+
+  <div class="splitter" id="splitL" title="拖动调整工程树宽度 · 双击恢复默认"></div>
+  <div class="splitter" id="splitR" title="拖动调整模块说明宽度 · 双击恢复默认"></div>
 
   <svg id="linkLayer">
     <defs>
@@ -1479,6 +1532,151 @@ document.querySelectorAll('.diagram-wrap').forEach(w => w.addEventListener('scro
 document.getElementById('docs').addEventListener('scroll', () => { if (activeTree) drawLinks(); });
 document.getElementById('tree').addEventListener('scroll', () => { if (activeTree) drawLinks(); });
 document.getElementById('treePanel').addEventListener('mouseleave', () => { if (!pinned) setActive(null, false); });
+
+/* ══════════════ 侧栏收起 / 拖拽调宽 ══════════════ */
+const stageEl = document.getElementById('stage');
+const LAYOUT_KEY = (((typeof MAP_META !== 'undefined' && MAP_META) || {}).slug || 'codemap') + '-layout';
+const LAYOUT_DEF = { treeW: 336, docW: 448, treeCollapsed: false, docCollapsed: false };
+const TREE_MIN = 200, DOC_MIN = 260, CENTER_MIN = 360, RAIL_W = 36;
+const layout = Object.assign({}, LAYOUT_DEF);
+try {
+  const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null');
+  if (saved && typeof saved === 'object') {
+    if (Number.isFinite(saved.treeW)) layout.treeW = saved.treeW;
+    if (Number.isFinite(saved.docW)) layout.docW = saved.docW;
+    layout.treeCollapsed = !!saved.treeCollapsed;
+    layout.docCollapsed = !!saved.docCollapsed;
+  }
+} catch (e) {}
+
+function clampW(v, lo, hi) {
+  if (hi < lo) hi = lo;
+  return Math.max(lo, Math.min(hi, Math.round(v)));
+}
+/* 单侧允许的最大宽度：给中栏留出 CENTER_MIN，另一侧按当前实际占宽计算（收起时按窄条宽度） */
+function maxPanelW(side) {
+  const total = stageEl.clientWidth || window.innerWidth;
+  const other = side === 'tree'
+    ? (layout.docCollapsed ? RAIL_W : layout.docW)
+    : (layout.treeCollapsed ? RAIL_W : layout.treeW);
+  return Math.max(side === 'tree' ? TREE_MIN : DOC_MIN, total - other - CENTER_MIN);
+}
+function applyLayoutVars() {
+  stageEl.style.setProperty('--tree-w', (layout.treeCollapsed ? RAIL_W : layout.treeW) + 'px');
+  stageEl.style.setProperty('--doc-w', (layout.docCollapsed ? RAIL_W : layout.docW) + 'px');
+}
+function saveLayout() {
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) {}
+}
+/* 列宽变化后：中间图按当前缩放模式重算尺寸，联动连线按新位置重绘 */
+function relayoutNow() {
+  const tab = document.querySelector('.tab.on');
+  if (tab) applyZoom(tab.dataset.tab);
+  if (activeTree) drawLinks();
+}
+let relayoutRaf = 0;
+function relayoutSoon() {
+  if (relayoutRaf) return;
+  relayoutRaf = requestAnimationFrame(() => { relayoutRaf = 0; relayoutNow(); });
+}
+/* 收起/展开走 0.2s 列宽过渡：过渡期间逐帧跟随（与树节点折叠动画同款做法） */
+function relayoutAnimated() {
+  const t0 = performance.now();
+  (function tick() {
+    relayoutNow();
+    if (performance.now() - t0 < 320) requestAnimationFrame(tick);
+  })();
+}
+
+const btnTreeToggle = document.getElementById('btnTreeToggle');
+const btnTreeOpen = document.getElementById('btnTreeOpen');
+const btnDocToggle = document.getElementById('btnDocToggle');
+const btnDocOpen = document.getElementById('btnDocOpen');
+
+function setCollapsed(side, collapsed) {
+  const isTree = side === 'tree';
+  if (!collapsed) {
+    /* 收起期间窗口可能变窄，展开前先按当前可用空间夹一次 */
+    const k = isTree ? 'treeW' : 'docW';
+    layout[k] = clampW(layout[k], isTree ? TREE_MIN : DOC_MIN, maxPanelW(side));
+  }
+  stageEl.classList.toggle(isTree ? 'tree-collapsed' : 'doc-collapsed', collapsed);
+  layout[isTree ? 'treeCollapsed' : 'docCollapsed'] = collapsed;
+  (isTree ? btnTreeToggle : btnDocToggle).setAttribute('aria-expanded', String(!collapsed));
+  applyLayoutVars();
+  saveLayout();
+  relayoutAnimated();
+}
+btnTreeToggle.addEventListener('click', () => setCollapsed('tree', true));
+btnTreeOpen.addEventListener('click', () => setCollapsed('tree', false));
+btnDocToggle.addEventListener('click', () => setCollapsed('doc', true));
+btnDocOpen.addEventListener('click', () => setCollapsed('doc', false));
+
+/* 分隔条拖拽调宽：pointer capture 保证拖出分隔条也能持续跟随；双击恢复默认宽度 */
+function bindSplitter(el, side) {
+  let dragId = null, startX = 0, startW = 0;
+  const curW = () => side === 'tree' ? layout.treeW : layout.docW;
+  const setW = w => { if (side === 'tree') layout.treeW = w; else layout.docW = w; };
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    dragId = e.pointerId;
+    startX = e.clientX;
+    startW = curW();
+    el.setPointerCapture(dragId);
+    el.classList.add('active');
+    stageEl.classList.add('resizing');
+    e.preventDefault();
+  });
+  el.addEventListener('pointermove', e => {
+    if (dragId === null || e.pointerId !== dragId) return;
+    const dx = e.clientX - startX;
+    const next = clampW(side === 'tree' ? startW + dx : startW - dx,
+      side === 'tree' ? TREE_MIN : DOC_MIN, maxPanelW(side));
+    if (next === curW()) return;
+    setW(next);
+    applyLayoutVars();
+    relayoutSoon();
+  });
+  const end = e => {
+    if (dragId === null || (e.pointerId !== undefined && e.pointerId !== dragId)) return;
+    dragId = null;
+    el.classList.remove('active');
+    stageEl.classList.remove('resizing');
+    saveLayout();
+    relayoutSoon();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', () => {
+    setW(clampW(side === 'tree' ? LAYOUT_DEF.treeW : LAYOUT_DEF.docW,
+      side === 'tree' ? TREE_MIN : DOC_MIN, maxPanelW(side)));
+    applyLayoutVars();
+    saveLayout();
+    relayoutAnimated();
+  });
+}
+bindSplitter(document.getElementById('splitL'), 'tree');
+bindSplitter(document.getElementById('splitR'), 'doc');
+
+/* 恢复上次布局（首次访问用默认值）；首帧禁用过渡，避免从默认宽度跳到保存宽度 */
+stageEl.classList.add('no-anim');
+layout.treeW = clampW(layout.treeW, TREE_MIN, maxPanelW('tree'));
+layout.docW = clampW(layout.docW, DOC_MIN, maxPanelW('doc'));
+stageEl.classList.toggle('tree-collapsed', layout.treeCollapsed);
+stageEl.classList.toggle('doc-collapsed', layout.docCollapsed);
+btnTreeToggle.setAttribute('aria-expanded', String(!layout.treeCollapsed));
+btnDocToggle.setAttribute('aria-expanded', String(!layout.docCollapsed));
+applyLayoutVars();
+requestAnimationFrame(() => requestAnimationFrame(() => stageEl.classList.remove('no-anim')));
+
+window.addEventListener('resize', () => {
+  const tw = clampW(layout.treeW, TREE_MIN, maxPanelW('tree'));
+  const dw = clampW(layout.docW, DOC_MIN, maxPanelW('doc'));
+  if (tw !== layout.treeW || dw !== layout.docW) {
+    layout.treeW = tw; layout.docW = dw;
+    applyLayoutVars();
+  }
+});
 
 /* ══════════════ 主线导航条引擎（数据 TOUR 在文件头数据区） ══════════════ */
 
