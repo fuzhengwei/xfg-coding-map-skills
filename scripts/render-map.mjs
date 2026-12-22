@@ -10,6 +10,7 @@
  * 每次使用独立临时浏览器配置目录，结束后清理，不碰用户个人浏览器配置。
  *
  * 检查: 三张 mermaid 真渲染（非占位）、页签切换、树/说明卡/图三方联动出线、
+ *       滚动跟随重绘、悬停后目标进入滚动容器可视区且重复悬停不累加滚动、
  *       说明卡筛选、树搜索、导览走站、离线（无外部请求）、无运行时异常。
  * 导出: <slug>-<tab>.svg × N、<slug>-全景.png（三栏全景）、<slug>-联动预览.png（点击说明卡后的连线画面）、
  *       <slug>-渲染验证.json（全部检查结果）。验证失败退出码 1，报告照常写出。
@@ -224,6 +225,100 @@ async function main() {
       '滚动左树后连线未重绘（scroll 监听可能挂错容器，见 issue #3）: ' + JSON.stringify(scrollFollow));
     report.scrollFollow = scrollFollow;
     report.checks.push('scroll-follow-redraw');
+
+    /* 5c. 悬停滚动定位（overshoot / 重复滚动累加回归）：
+       先把图表滚到末尾，再悬停树行，目标必须滚回滚动容器可视区，左侧箭头终点必须落在容器内；
+       清除后再悬停同一行，scrollTop 必须保持不变。 */
+    const hoverScroll = await evaluate(`(async()=>{
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const firstTab = document.querySelector('.tab').dataset.tab;
+      document.querySelector('.tab[data-tab="' + firstTab + '"]').click();
+      await wait(220);
+      document.getElementById('btnExpandAll').click();
+      document.getElementById('tree').scrollTop = 0;
+      document.getElementById('docs').scrollTop = 0;
+      document.querySelector('.dchip[data-f="all"]').click();
+      await wait(280);
+      const wrap = document.getElementById('wrap-' + firstTab);
+      const box = document.getElementById('box-' + firstTab);
+      const svgTexts = [...box.querySelectorAll('text, foreignObject span, foreignObject div')].map(t => t.textContent || '');
+      const candidates = [...document.querySelectorAll('.tnode')].map(row => ({row, info: JSON.parse(row.dataset.item || '{}')}))
+        .filter(o => o.info.doc && o.info.kw && o.info.kw.length &&
+          o.info.kw.some(k => svgTexts.some(t => t.includes(k))));
+      wrap.scrollTop = 0;
+      await wait(80);
+      /* 优先挑位于首屏上半部的目标：从末尾滚回后 scrollTop 既非 0 也非最大值，
+         这样既能抓 overshoot，也能真正验证重复悬停的滚动幂等。 */
+      const wr0 = wrap.getBoundingClientRect();
+      const nodes = [...box.querySelectorAll('g.node, g.actor, g.rootGroup, g.edgeLabel, g.cluster')]
+        .filter(g => { const r = g.getBoundingClientRect(); return r.width || r.height; });
+      let candidate = null;
+      for (const o of candidates) {
+        const hit = nodes.find(g => o.info.kw.some(k => (g.textContent || '').includes(k)));
+        if (!hit) continue;
+        const r = hit.getBoundingClientRect();
+        const offTop = r.top - wr0.top, offBottom = r.bottom - wr0.top;
+        if (offTop > 140 && offBottom > 150 && offTop < wrap.clientHeight * 0.55) { candidate = o; break; }
+      }
+      if (!candidate) candidate = candidates[0] || null;
+      if (!candidate) return {skipped: 'no-doc-row-matching-first-tab'};
+      if (wrap.scrollHeight <= wrap.clientHeight) return {skipped: 'no-vertical-overflow'};
+      wrap.scrollTop = wrap.scrollHeight;
+      document.getElementById('clearBtn').click();
+      await wait(120);
+      const measure = () => {
+        const wr = wrap.getBoundingClientRect();
+        const t = box.querySelector('.hl') || box.querySelector('.hl2');
+        if (!t) return {error: 'no highlighted target'};
+        const tr = t.getBoundingClientRect();
+        const vw = Math.max(0, Math.min(tr.right, wr.right) - Math.max(tr.left, wr.left));
+        const vh = Math.max(0, Math.min(tr.bottom, wr.bottom) - Math.max(tr.top, wr.top));
+        const area = tr.width * tr.height;
+        const fraction = area ? (vw * vh) / area : 0;
+        const p = document.querySelector('#linkLayer path.lk');
+        let endInside = false, end = null;
+        if (p) {
+          const nums = (p.getAttribute('d') || '').match(/-?\\d+(?:\\.\\d+)?/g)?.map(Number) || [];
+          const lr = document.getElementById('linkLayer').getBoundingClientRect();
+          if (nums.length >= 4) {
+            end = [lr.left + nums[nums.length - 2], lr.top + nums[nums.length - 1]];
+            endInside = end[0] >= wr.left && end[0] <= wr.right && end[1] >= wr.top && end[1] <= wr.bottom;
+          }
+        }
+        return {scrollTop: +wrap.scrollTop.toFixed(1), fraction: +fraction.toFixed(3),
+          targetH: +tr.height.toFixed(1), wrapH: +wr.height.toFixed(1),
+          targetCenterInside: tr.top + tr.height / 2 >= wr.top && tr.top + tr.height / 2 <= wr.bottom,
+          hasArrow: !!p, arrowEndInsideWrap: endInside, arrowEnd: end && end.map(v => +v.toFixed(1))};
+      };
+      candidate.row.dispatchEvent(new MouseEvent('mouseenter', {bubbles: false}));
+      await wait(1000);
+      const first = measure();
+      document.getElementById('clearBtn').click();
+      await wait(120);
+      candidate.row.dispatchEvent(new MouseEvent('mouseenter', {bubbles: false}));
+      await wait(1000);
+      const second = measure();
+      document.getElementById('clearBtn').click();
+      await wait(100);
+      wrap.scrollTop = 0;
+      return {skipped: false, row: candidate.info.n, first, second};
+    })()`);
+    report.hoverScroll = hoverScroll;
+    if (hoverScroll.skipped) {
+      report.checks.push('hover-scroll-target-visible-and-idempotent-skipped');
+    } else {
+      assert(!hoverScroll.first.error && !hoverScroll.second.error,
+        '悬停滚动回归未能定位高亮目标: ' + JSON.stringify(hoverScroll));
+      for (const [phase, m] of [['first', hoverScroll.first], ['second', hoverScroll.second]]) {
+        const visibleEnough = m.fraction >= 0.9 || (m.targetH > m.wrapH - 160 && m.targetCenterInside);
+        assert(visibleEnough, `悬停后目标节点没有进入 diagram-wrap 可视区（${phase}）: ` + JSON.stringify(hoverScroll));
+        assert(m.hasArrow && m.arrowEndInsideWrap,
+          `悬停后左侧引导箭头终点不在 diagram-wrap 可视区（${phase}）: ` + JSON.stringify(hoverScroll));
+      }
+      assert(Math.abs(hoverScroll.second.scrollTop - hoverScroll.first.scrollTop) <= 1.5,
+        '重复悬停同一树行使 diagram-wrap.scrollTop 累加，目标会被推出视口: ' + JSON.stringify(hoverScroll));
+      report.checks.push('hover-scroll-target-visible-and-idempotent');
+    }
 
     /* 6. 说明卡筛选 */
     const chipOk = await evaluate(`(function(){
